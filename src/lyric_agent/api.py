@@ -497,17 +497,20 @@ def create_app() -> FastAPI:
     @app.post("/api/wordbook", **WRITE_GATE)
     def post_word(word: str = Body(...), line: str = Body(""),
                   song: str = Body(""),
-                  line_index: int = Body(-1)) -> list[dict]:
+                  line_index: int = Body(-1),
+                  ai: str = Body("")) -> list[dict]:
         if not (word or "").strip():
             raise HTTPException(422, "word 不能为空")
-        # 弹卡里生成过的 AI 语境解释随词条入本（与旧 on_wb_act 一致）
-        key = hashlib.md5(f"v3:{word.strip()}\x00{line}".encode()).hexdigest()
-        try:
-            ai = json.loads(
-                (Path(load_settings().songs_dir).parent / "dict"
-                 / "ai_cache.json").read_text(encoding="utf-8")).get(key, "")
-        except (OSError, ValueError):
-            ai = ""
+        # 弹卡里生成过的 AI 语境解释随词条入本（与旧 on_wb_act 一致）。
+        # 前端直接把卡片上已显示的解释带过来最可靠；没带再按缓存键回查，
+        # 键必须和 /api/dict-ai 落盘时完全一致（v4 + 曲库例句摘要），
+        # 否则永远查不到——旧版写死 v3 键，收藏后的词条一直缺 ai。
+        if not (ai or "").strip():
+            try:
+                digest = _ctx_digest(_ai_examples(word.strip(), line, song))
+                ai = _ai_cache().get(_ai_key(word.strip(), line, digest), "")
+            except Exception:  # 语料缺向量等情况下退化为「只存词，不存解释」
+                ai = ""
         return dictionary.add_word(word.strip(), line=line, song=song,
                                    line_index=line_index, ai=ai)
 
@@ -601,15 +604,20 @@ def create_app() -> FastAPI:
         return book
 
     @app.get("/api/drill/queue")
-    def drill_queue(group: str = "全部") -> dict:
+    def drill_queue(group: str = "全部", song: str = "") -> dict:
         from .review import book_stats, round_queue
         book = _drill_book(group)
+        # 单曲练习：解读坞「去练习」会带 song=歌名进来，只排这首歌收进来的生词。
+        # 口径与 GET /api/wordbook?song= 一致（词条里的 song 字段）。
+        if song:
+            book = [e for e in book if e.get("song", "") == song]
         order = round_queue(book)
         by_word = {e.get("word", "").lower(): e for e in book}
         return {
             "entries": [by_word[w.lower()] for w in order
                         if w.lower() in by_word],
-            "stats": book_stats(dictionary.load_wordbook()),
+            # 单曲范围下统计跟着收窄，否则页脚会出现「3/480 已练」这种跨歌数字
+            "stats": book_stats(book if song else dictionary.load_wordbook()),
         }
 
     @app.get("/api/drill/card/{word}")
@@ -1112,11 +1120,34 @@ def create_app() -> FastAPI:
         return hashlib.md5(
             f"v4:{word}\x00{line}\x00{ctx_digest}".encode()).hexdigest()
 
+    def _remember_ai(word: str, line: str, ai: str) -> None:
+        """AI 解释一旦生成/命中缓存，就补进已收藏的同名词条（只补空、只补同一句）。
+
+        否则「先收藏、后生成 AI」的词条永远没有 ai 字段，单词本里也就没有
+        「✨ 查看 AI 解释」入口——这正是用户遇到的「明明用过 AI 却没按钮」。
+        先查再写：词条不存在/已有解释时不产生任何落盘。"""
+        if not (ai or "").strip():
+            return
+        from . import dictionary
+        try:
+            book = dictionary.load_wordbook()
+            hit = next((e for e in book
+                        if e.get("word", "").lower() == word.lower()), None)
+            if not hit or (hit.get("ai") or "").strip():
+                return
+            if hit.get("line") and line and hit["line"] != line:
+                return  # 词条挂在别的句子上，别把这次语境的解释硬塞过去
+            dictionary.update_entry(hit["word"], lambda e: e.update(ai=ai))
+        except Exception:  # 补写失败不能影响查词本身
+            pass
+
     @app.get("/api/dict-ai")
     def dict_ai_cached(word: str, line: str = "", song: str = "") -> dict:
         word = word.strip()
         digest = _ctx_digest(_ai_examples(word, line, song))
-        return {"ai": _ai_cache().get(_ai_key(word, line, digest), "")}
+        ai = _ai_cache().get(_ai_key(word, line, digest), "")
+        _remember_ai(word, line, ai)
+        return {"ai": ai}
 
     @app.post("/api/dict-ai")
     def dict_ai(word: str = Body(...), line: str = Body(""),
@@ -1128,6 +1159,7 @@ def create_app() -> FastAPI:
         key = _ai_key(word, line, _ctx_digest(examples))
         cache = _ai_cache()
         if key in cache:
+            _remember_ai(word, line, cache[key])
             return {"ai": cache[key]}
         settings = load_settings()
         if not settings.api_key:
@@ -1170,6 +1202,7 @@ def create_app() -> FastAPI:
         _AI_CACHE_PATH.write_text(
             json.dumps(cache, ensure_ascii=False, indent=2),
             encoding="utf-8")
+        _remember_ai(word, line, text)
         return {"ai": text}
 
     # ── 数据备份与恢复（spec: .scratch/backup-restore/spec.md） ──

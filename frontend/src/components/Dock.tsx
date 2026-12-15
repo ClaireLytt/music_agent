@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ChatTurn, Lyrics, Song, askLine, useActions, useAnnotateStatus,
@@ -24,7 +25,7 @@ function Chip({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[22.5px] font-medium transition-colors ${
+      className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-[23px] font-medium transition-colors ${
         primary
           ? "bg-accent font-semibold text-[#0e1016] hover:brightness-110"
           : "border border-[#33333c] text-ink2 hover:border-accent hover:text-accent"
@@ -104,16 +105,24 @@ const IconTools = () => (
 );
 
 function Fold({
-  k, id, open, children,
-}: { k: React.ReactNode; id?: string; open?: boolean; children: React.ReactNode }) {
+  k, id, open, children, action,
+}: {
+  k: React.ReactNode; id?: string; open?: boolean;
+  children: React.ReactNode;
+  /** 标题行右侧的动作（如「去练习」）：不能直接塞进 k，否则会跟文字挤成一行 */
+  action?: React.ReactNode;
+}) {
+  const sum = "cursor-pointer select-none list-none p-4 text-[23px] font-semibold text-ink2 transition-colors hover:text-ink";
   return (
     <details id={id} open={open}
              className="group rounded-card border border-edge bg-panel">
-      <summary className="cursor-pointer select-none list-none p-4 text-[21.6px] font-semibold text-ink2 transition-colors hover:text-ink">
+      {/* 有 action 时 summary 改成 flex-wrap：窄坞里标题与按钮可换行不重叠 */}
+      <summary className={action ? `${sum} flex flex-wrap items-center gap-x-2` : sum}>
         <span className="mr-1 inline-block transition-transform group-open:rotate-90">
           ▸
         </span>
         {k}
+        {action && <span className="ml-auto">{action}</span>}
       </summary>
       <div className="px-4 pb-4">{children}</div>
     </details>
@@ -126,7 +135,7 @@ function fmt(ms: number) {
 }
 
 const inputCls =
-  "min-w-0 flex-1 rounded-full border border-edge2 bg-panel2 px-3.5 py-[9px] text-[23.4px] text-ink placeholder:text-ink3 focus:border-accent focus:outline-none";
+  "min-w-0 flex-1 rounded-full border border-edge2 bg-panel2 px-3.5 py-[9px] text-[23px] text-ink placeholder:text-ink3 focus:border-accent focus:outline-none";
 
 function AskAiCard({
   songId, line, lineText,
@@ -164,21 +173,21 @@ function AskAiCard({
     <Fold open
           k={<><IconChat />AI 助手{picked ? ` · 第 ${(line ?? 0) + 1} 句` : ""}</>}>
       {picked ? (
-        <p className="mb-2 truncate text-center text-[21.6px] italic text-ink3"
+        <p className="mb-2 truncate text-center text-[23px] italic text-ink3"
            title={lineText}>
           「{lineText}」
         </p>
       ) : (
-        <p className="mb-2 text-center text-[23.4px] text-ink3">
+        <p className="mb-2 text-center text-[23px] text-ink3">
           点一句歌词，针对这句提问
         </p>
       )}
       {turns.length > 0 && (
-        <Scrollable className="mb-2.5 max-h-72" contentClassName="flex flex-col gap-2">
+        <Scrollable className="mb-2.5" contentClassName="flex max-h-72 flex-col gap-2">
           {turns.map((t, i) => (
             <div
               key={i}
-              className={`max-w-[85%] whitespace-pre-line rounded-lg px-3 py-2 text-[22.5px] leading-relaxed ${
+              className={`max-w-[85%] whitespace-pre-line rounded-lg px-3 py-2 text-[23px] leading-relaxed ${
                 t.speaker === "user"
                   ? "self-end bg-accent-soft text-ink"
                   : "self-start bg-panel2 text-ink2"
@@ -188,14 +197,14 @@ function AskAiCard({
             </div>
           ))}
           {busy && (
-            <div className="self-start rounded-lg bg-panel2 px-3 py-2 text-[22.5px] text-ink3">
+            <div className="self-start rounded-lg bg-panel2 px-3 py-2 text-[23px] text-ink3">
               思考中…
             </div>
           )}
         </Scrollable>
       )}
       {err && (
-        <p className="mb-2 text-center text-[21.6px] text-ink3">
+        <p className="mb-2 text-center text-[23px] text-ink3">
           提问失败：{err}
         </p>
       )}
@@ -223,8 +232,9 @@ export default function Dock({
   lyrics: Lyrics | undefined;
   song: Song | undefined;
 }) {
-  const { pickedLine, timeMs, requestSeek, setSong, pickLine } =
+  const { pickedLine, timeMs, requestSeek, setSong, pickLine, setDrillReturn } =
     usePlayer();
+  const navigate = useNavigate();
   const { data: allSongs = [] } = useSongs("");
   const jumpToWordLine = (title?: string, lineIndex?: number) => {
     if (!title || lineIndex === undefined || lineIndex < 0) return;
@@ -269,6 +279,8 @@ export default function Dock({
   const songFavs = (favorites.data ?? []).filter(
     (f) => (f.song_id ? f.song_id === songId : f.title === songTitle));
   const [noteText, setNoteText] = useState("");
+  // 单词本里哪一条展开了 ✨AI 解释（同一时间只展开一条，长文不会铺满整个坞）
+  const [aiOpen, setAiOpen] = useState<string>("");
   const [offset, setOffset] = useState<string>("");
   // 切歌/打开时带出已保存的校准值，避免每次都要重填
   useEffect(() => {
@@ -300,7 +312,7 @@ export default function Dock({
       className="h-full min-h-0 border-l border-line bg-bg2"
       contentClassName="flex flex-col gap-3.5 px-[18px] py-5"
     >
-      <h2 className="flex items-center text-[21.6px] font-semibold tracking-[0.1em] text-ink3">
+      <h2 className="flex items-center text-[23px] font-semibold tracking-[0.1em] text-ink3">
         本句解读
         {toast && (
           <span className="ml-auto font-normal normal-case tracking-normal text-ink3">
@@ -312,14 +324,14 @@ export default function Dock({
       <Fold open
             k={<><IconAnn />AI 批注{ann ? ` · 第 ${line + 1} 句` : ""}</>}>
         {ann ? (
-          <div className="mx-auto text-center text-[24.3px] leading-[1.8] text-ink2">
+          <div className="mx-auto text-center text-[23px] leading-[1.8] text-ink2">
             <p>{ann.summary}</p>
             {ann.metaphor_analysis && (
               <p className="mt-1 text-ink">{ann.metaphor_analysis}</p>
             )}
             {ann.wordplay && <p className="mt-1">{ann.wordplay}</p>}
             {ann.emotional_tone && (
-              <p className="mt-1.5 text-[21.6px] text-ink3">
+              <p className="mt-1.5 text-[23px] text-ink3">
                 情绪基调 · {ann.emotional_tone}
               </p>
             )}
@@ -327,13 +339,13 @@ export default function Dock({
         ) : line !== null && line >= 0 ? (
           // 选中了句子但还没有批注：单句生成（后台任务 + 轮询）
           annStatus.data?.status === "running" ? (
-            <p className="mx-auto text-center text-[23.4px] text-ink3">
+            <p className="mx-auto text-center text-[23px] text-ink3">
               AI 正在批注这一句…（可随意切换，回来还在）
             </p>
           ) : (
             <>
               {annStatus.data?.status === "error" && (
-                <p className="mb-2 text-center text-[22.5px] text-ink3">
+                <p className="mb-2 text-center text-[23px] text-ink3">
                   生成失败：{annStatus.data.msg}
                 </p>
               )}
@@ -346,7 +358,7 @@ export default function Dock({
             </>
           )
         ) : (
-          <p className="mx-auto text-center text-[24.3px] leading-[1.8] text-ink3">
+          <p className="mx-auto text-center text-[23px] leading-[1.8] text-ink3">
             点一句歌词，看这句的 AI 批注
           </p>
         )}
@@ -360,17 +372,17 @@ export default function Dock({
 
       <Fold open k={<><IconIntro />歌曲导读</>}>
         {intro.data?.status === "done" ? (
-          <p className="mx-auto whitespace-pre-line text-center text-[24.3px] leading-[1.8] text-ink2">
+          <p className="mx-auto whitespace-pre-line text-center text-[23px] leading-[1.8] text-ink2">
             {intro.data.text}
           </p>
         ) : intro.data?.status === "running" ? (
-          <p className="text-center text-[23.4px] text-ink3">
+          <p className="text-center text-[23px] text-ink3">
             AI 正在通读整首歌词，生成导读…（可随意切歌，回来还在）
           </p>
         ) : (
           <>
             {intro.data?.status === "error" && (
-              <p className="mb-2 text-center text-[22.5px] text-ink3">
+              <p className="mb-2 text-center text-[23px] text-ink3">
                 生成失败：{intro.data.text}
               </p>
             )}
@@ -459,7 +471,7 @@ export default function Dock({
                     pickLine(f.line_index);
                   }}
                 >
-                  <span className="text-[24.3px] font-medium text-ink2">{f.line}</span>
+                  <span className="text-[23px] font-medium text-ink2">{f.line}</span>
                   <span className="mt-0.5 block text-[20.7px] text-ink3">
                     {f.title}{f.artist ? ` · ${f.artist}` : ""}
                   </span>
@@ -475,11 +487,38 @@ export default function Dock({
             ))}
           </ul>
         ) : (
-          <p className="text-[22.5px] text-ink3">这首歌还没有收藏的歌词。</p>
+          <p className="text-[23px] text-ink3">这首歌还没有收藏的歌词。</p>
         )}
       </Fold>
 
-      <Fold k={<><IconWords />单词本 {words.length} · 词组本 {phrases.length}</>}>
+      <Fold
+        k={<><IconWords /><span>单词本 {words.length} · 词组本 {phrases.length}</span></>}
+        action={
+          <button
+            type="button"
+            disabled={!song}
+            title={
+              song
+                ? `去词汇练习，只练《${song.title}》这首歌收进来的生词`
+                : "先选一首歌"
+            }
+            // 按钮在 <summary> 里：不拦住的话点它会顺带把折叠面板开/关
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              if (!song) return;
+              const url = `/words?song=${encodeURIComponent(song.title)}`;
+              // 记下来，回到歌词页时给出「回到打字练习」的入口
+              setDrillReturn(url);
+              navigate(url);
+            }}
+            className="whitespace-nowrap rounded-full bg-accent px-3.5 py-1 text-[18.8px] font-semibold text-[#0e1016] transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            去练习
+          </button>
+        }
+      >
         {[
           ["单词", words] as const,
           ["词组", phrases] as const,
@@ -491,12 +530,12 @@ export default function Dock({
                 {list.map((e) => (
                   <li
                     key={e.word}
-                    className="group rounded-lg bg-panel2 px-3 py-2 text-[22.5px]"
+                    className="group rounded-lg bg-panel2 px-3 py-2 text-[23px]"
                   >
                     <div className="flex items-center gap-2">
                       <b className="text-ink">{e.word}</b>
                       {e.phonetic && (
-                        <span className="text-[23.1px] text-ink3">
+                        <span className="text-[23px] text-ink3">
                           /{e.phonetic}/
                         </span>
                       )}
@@ -522,21 +561,49 @@ export default function Dock({
                       </button>
                     </div>
                     {e.translation && (
-                      <p className="mt-0.5 whitespace-pre-line text-[23.1px] text-ink2">
+                      <p className="mt-0.5 whitespace-pre-line text-[23px] text-ink2">
                         {e.translation.replace(/\\n/g, "\n")}
                       </p>
                     )}
                     {e.line && (
                       <button
                         data-word-line={e.word}
-                        className="mt-0.5 block w-full truncate text-left text-[23.1px] text-ink3 transition-colors hover:text-accent"
+                        className="mt-0.5 block w-full truncate text-left text-[23px] text-ink3 transition-colors hover:text-accent"
                         onClick={() => jumpToWordLine(e.song, e.line_index)}
                       >
                         「{e.line}」
                       </button>
                     )}
+                    {/* 收藏时一并存下的 ✨AI 解释：有这个内容的词才给按钮，
+                        点开就地展开，不用再回歌词里双击一次 */}
+                    {e.ai && (
+                      <div className="mt-1.5">
+                        <button
+                          type="button"
+                          aria-expanded={aiOpen === e.word}
+                          title={
+                            aiOpen === e.word
+                              ? "收起这条 AI 解释"
+                              : "展开收藏时存下的 AI 语境解释"
+                          }
+                          onClick={() =>
+                            setAiOpen(aiOpen === e.word ? "" : e.word)
+                          }
+                          className="rounded-full bg-accent px-3.5 py-1 text-[18.8px] font-semibold text-[#0e1016] transition-colors hover:brightness-110"
+                        >
+                          {aiOpen === e.word
+                            ? "收起 AI 解释"
+                            : "✨ 查看 AI 解释"}
+                        </button>
+                        {aiOpen === e.word && (
+                          <div className="mt-1.5 whitespace-pre-line rounded-lg bg-accent-soft px-2.5 py-2 text-[23px] leading-[1.5] text-ink">
+                            ✨ {e.ai}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {e.note && (
-                      <p className="mt-0.5 whitespace-pre-line text-[23.1px] text-accent">
+                      <p className="mt-0.5 whitespace-pre-line text-[23px] text-accent">
                         📝 {e.note}
                       </p>
                     )}
@@ -547,7 +614,7 @@ export default function Dock({
           ) : null,
         )}
         {!words.length && !phrases.length && (
-          <p className="text-[21.6px] text-ink3">
+          <p className="text-[23px] text-ink3">
             双击歌词里的单词 → 生词卡 → 收藏，单词会跟随这首歌
           </p>
         )}
@@ -573,7 +640,7 @@ export default function Dock({
                 value={offset}
                 onChange={(e) => setOffset(e.target.value)}
                 placeholder={String(song?.audio_offset_ms ?? 0)}
-                className={`min-w-0 flex-1 rounded-full border bg-panel2 px-3.5 py-[9px] text-[23.4px] text-ink placeholder:text-ink3 transition-[border-color,box-shadow] duration-300 focus:border-accent focus:outline-none ${
+                className={`min-w-0 flex-1 rounded-full border bg-panel2 px-3.5 py-[9px] text-[23px] text-ink placeholder:text-ink3 transition-[border-color,box-shadow] duration-300 focus:border-accent focus:outline-none ${
                   offsetPhase === "saved"
                     ? "border-accent shadow-[0_2px_18px_-6px_rgba(124,158,255,.5)]"
                     : "border-edge2"

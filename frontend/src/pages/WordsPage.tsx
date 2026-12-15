@@ -22,13 +22,26 @@ export default function WordsPage({ analysis = false }: { analysis?: boolean }) 
   // 练习范围进 URL（分析页返回时不丢，链接可分享）
   const [params, setParams] = useSearchParams();
   const group = params.get("group") || "全部";
-  const setGroup = (g: string) =>
-    setParams(g === "全部" ? {} : { group: g }, { replace: true });
+  // song=歌名：解读坞「去练习」带过来的单曲范围，只排这首歌收进来的生词
+  const songScope = params.get("song") || "";
+  // 换范围（分组）就同时退出单曲范围：两个维度不能叠着选，否则看不懂还剩几个词
+  const setGroup = (g: string) => {
+    const next = new URLSearchParams(params);
+    next.delete("song");
+    if (g === "全部") next.delete("group");
+    else next.set("group", g);
+    setParams(next, { replace: true });
+  };
+  const clearSongScope = () => {
+    const next = new URLSearchParams(params);
+    next.delete("song");
+    setParams(next, { replace: true });
+  };
   const navigate = useNavigate();
   const [roundLen, setRoundLen] = useState(loadRoundLen);
   const [toast, setToast] = useState("");
   const groups = useGroups();
-  const queue = useDrillQueue(group);
+  const queue = useDrillQueue(group, songScope);
   const acts = useDrillActions();
   const fileRef = useRef<HTMLInputElement>(null);
   const [importGroup, setImportGroup] = useState("");
@@ -41,6 +54,19 @@ export default function WordsPage({ analysis = false }: { analysis?: boolean }) 
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="mr-2 text-[21px] font-bold tracking-wide">歌曲寻词</h1>
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="练习范围">
+          {songScope && (
+            <button
+              role="tab"
+              aria-selected
+              title={`只练《${songScope}》的生词 · 点一下回到全部`}
+              className={`${chip(true)} flex max-w-[340px] items-center gap-1.5`}
+              onClick={clearSongScope}
+            >
+              {/* ✕ 放截断框外面：歌名很长时也不能把退出入口一起截掉 */}
+              <span className="min-w-0 truncate">《{songScope}》</span>
+              <span className="flex-none">✕</span>
+            </button>
+          )}
           {allGroups.map((g) => (
             <button
               key={g}
@@ -102,6 +128,7 @@ export default function WordsPage({ analysis = false }: { analysis?: boolean }) 
       ) : (
         <Drill
           group={group}
+          songScope={songScope}
           roundLen={roundLen}
           queue={queue.data}
           loading={queue.isLoading}

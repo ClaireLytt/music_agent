@@ -54,12 +54,15 @@ function statsLine(round: RoundStats, book: BookStats | undefined) {
 
 export default function Drill({
   group,
+  songScope = "",
   roundLen,
   queue,
   loading,
   onNewQueue,
 }: {
   group: string;
+  /** 单曲范围（歌名）：只练这首歌收进来的生词，空态文案也用它 */
+  songScope?: string;
   roundLen: number;
   queue: DrillQueue | undefined;
   loading: boolean;
@@ -244,13 +247,32 @@ export default function Drill({
 
   if (loading)
     return <p className="flex flex-1 items-center justify-center text-sm text-ink3">加载单词本…</p>;
+  // 范围里没有可练的词：单曲范围（来自解读坞「去练习」）要说清楚是哪首歌，
+  // 并给一个回收词的出口，否则从播放页点进来会看到一片空白
   if (!queue?.entries.length)
     return (
-      <p className="mx-auto flex max-w-md flex-1 items-center text-center text-sm leading-7 text-ink3">
-        {group === "全部"
-          ? "单词本是空的——去「播放解读」双击歌词里的英文单词收藏几个，或在下方导入单词表。"
-          : "这个分组没有单词。"}
-      </p>
+      <div className="mx-auto flex max-w-md flex-1 flex-col items-center justify-center gap-3 text-center">
+        <p className="text-[19.5px] leading-7 text-ink2">
+          {songScope
+            ? `《${songScope}》还没有收藏生词。`
+            : group === "全部"
+              ? "单词本是空的。"
+              : "这个分组没有单词。"}
+        </p>
+        <p className="text-[16.5px] leading-6 text-ink3">
+          {songScope
+            ? "回歌词页双击生词、点「⭐ 收藏单词」，这首歌收进来的词就会排进这里。"
+            : "去「播放解读」双击歌词里的英文单词收藏几个，或在下方导入单词表。"}
+        </p>
+        {songScope && (
+          <button
+            className="rounded-full bg-accent px-4 py-2 text-[16.3px] font-semibold text-[#0e1016] transition-transform hover:scale-105"
+            onClick={() => navigate("/")}
+          >
+            回歌词页收词
+          </button>
+        )}
+      </div>
     );
 
   // ── 回顾页 ──

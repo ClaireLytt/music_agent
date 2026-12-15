@@ -65,6 +65,10 @@ def isolated_data(tmp_path, monkeypatch):
     (data / "user_settings.json").write_text(json.dumps(
         {"api_key": "sk-test-secret", "model_name": "m"}), encoding="utf-8")
     _write_corpus(data, _entries())
+    # 词本路径是包内常量（parents[2]/data），chdir 拦不住，必须显式指到 tmp，
+    # 否则「AI 解释回填词条」这类写入会落到真实 data/wordbook.json
+    from lyric_agent import dictionary
+    monkeypatch.setattr(dictionary, "_WORDBOOK_PATH", data / "wordbook.json")
     monkeypatch.chdir(tmp_path)
     return data
 
@@ -174,3 +178,30 @@ def test_empty_hits_ctx_digest_is_empty_string(client):
     cache = json.loads(Path("data/dict/ai_cache.json")
                        .read_text(encoding="utf-8"))
     assert expected in cache
+
+
+def test_generated_ai_is_written_back_to_collected_entry(client, isolated_data):
+    """先在单词本里的词，之后再点 AI：解释要自动补进那条词条，
+    单词本里才有「✨ 查看 AI 解释」可看（用户报的「用过 AI 却没按钮」）。"""
+    import json as _json
+    book = [{"word": "run", "phonetic": "", "translation": "",
+             "line": CURRENT_LINE, "song": "Alpha", "label": "",
+             "line_index": 0, "ai": "", "group": "生詞本"}]
+    (isolated_data / "wordbook.json").write_text(
+        _json.dumps(book, ensure_ascii=False), encoding="utf-8")
+    _post(client)
+    saved = client.get("/api/wordbook").json()
+    assert saved[0]["ai"] == "mocked explanation"
+
+
+def test_ai_not_written_when_entry_is_other_line(client, isolated_data):
+    """词条挂在别的句子上时，不把这次语境的解释硬塞过去。"""
+    import json as _json
+    book = [{"word": "run", "phonetic": "", "translation": "",
+             "line": "Some other line", "song": "Alpha", "label": "",
+             "line_index": 7, "ai": "", "group": "生詞本"}]
+    (isolated_data / "wordbook.json").write_text(
+        _json.dumps(book, ensure_ascii=False), encoding="utf-8")
+    _post(client)
+    saved = client.get("/api/wordbook").json()
+    assert saved[0]["ai"] == ""
