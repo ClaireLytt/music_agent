@@ -158,6 +158,28 @@ def update_entry(word: str, mutate) -> list[dict]:
     return book
 
 
+def _reanchor(fresh: dict):
+    """就地把这一次收藏的出处补进已存在的词条。
+
+    词表导入的条目只有 word/translation，没有 song/line/line_index，
+    而「单词本」是按当前歌曲过滤的——只按 word 去重直接返回，词条就
+    永远落不进任何一首歌，弹卡却已经显示“已收藏”。
+    出处每次以最新一次点击为准（一个词只有一个出处），释义/音标只补空、
+    不覆盖，笔记与已有 AI 解释一律保留。"""
+    def mutate(e: dict) -> None:
+        for f in ("song", "line", "label"):
+            if fresh.get(f):
+                e[f] = fresh[f]
+        if fresh.get("line_index", -1) >= 0:
+            e["line_index"] = fresh["line_index"]
+        if fresh.get("ai") and not e.get("ai"):
+            e["ai"] = fresh["ai"]
+        for f in ("translation", "phonetic"):
+            if fresh.get(f) and not (e.get(f) or "").strip():
+                e[f] = fresh[f]
+    return mutate
+
+
 def add_word(word: str, line: str = "", song: str = "",
              label: str = "", line_index: int = -1,
              ai: str = "") -> list[dict]:
@@ -165,17 +187,15 @@ def add_word(word: str, line: str = "", song: str = "",
 
     label/line_index locate the source line for click-to-jump; ai is the
     in-context AI explanation generated in the popup (kept with the entry).
-    Re-collecting an existing entry backfills a missing ai explanation."""
+    Re-collecting an existing entry re-anchors it to the clicked song/line
+    and backfills a missing ai explanation."""
     book = load_wordbook()
     entry = _entry_from_lookup(word, line=line, song=song,
                                label=label, line_index=line_index, ai=ai)
     key = entry["word"].lower()
     for e in book:
         if e.get("word", "").lower() == key:
-            if ai and not e.get("ai"):
-                return update_entry(e["word"],
-                                    lambda x: x.update(ai=ai))
-            return book
+            return update_entry(e["word"], _reanchor(entry))
     book.append(entry)
     save_wordbook(book)
     from .stats import bump

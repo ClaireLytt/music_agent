@@ -59,3 +59,32 @@ def test_mv_candidates_sorted_by_play(client, monkeypatch):
     plays = [c["play"] for c in
              client.get(f"/api/songs/{sid}/mv-candidates").json()]
     assert plays == [900, 300, 50]
+
+
+def test_drill_queue_song_scope(client):
+    """单曲练习（解读坞「去练习」）：?song= 只排这首歌收进来的词，
+    导入词（没有 song 出处）不会混进来；未知歌名给空队列。"""
+    book = client.get("/api/wordbook").json()
+    by_song: dict[str, list[str]] = {}
+    for e in book:
+        if e.get("song"):
+            by_song.setdefault(e["song"], []).append(e["word"].lower())
+    if not by_song:
+        pytest.skip("词本里没有带 song 出处的词")
+    song, words = max(by_song.items(), key=lambda kv: len(kv[1]))
+
+    scoped = client.get("/api/drill/queue", params={"song": song}).json()
+    got = {e["word"].lower() for e in scoped["entries"]}
+    assert got == set(words), "单曲队列应与该书词条一一对应"
+    assert {e.get("song") for e in scoped["entries"]} == {song}
+
+    full = client.get("/api/drill/queue").json()
+    assert len(full["entries"]) > len(scoped["entries"]), "全局队列应更大"
+
+    # 统计也要跟着收窄：页脚不能显示整本词本的 4xx 词
+    assert scoped["stats"]["total"] == len(words)
+    assert full["stats"]["total"] > scoped["stats"]["total"]
+
+    assert client.get(
+        "/api/drill/queue", params={"song": "__no_such_song__"}
+    ).json()["entries"] == []

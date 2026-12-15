@@ -378,7 +378,7 @@ export default function LibraryPage() {
             添加勾选的歌曲
           </button>
         </div>
-        <Scrollable className="max-h-80" contentClassName="grid grid-cols-2 gap-1 xl:grid-cols-3">
+        <Scrollable contentClassName="grid max-h-80 grid-cols-2 gap-1 xl:grid-cols-3">
           {rows.map((r) => {
             const v = label(r);
             return (

@@ -127,9 +127,14 @@ export default function LyricsView({
                   {gloss && (
                     <span
                       key={i} /* 换句重放进场动画 */
-                      className="min-w-[240px] flex-1 animate-dropin border-l-2 border-accent pl-4 text-[14.5px] font-normal leading-[1.7] tracking-normal text-ink2"
+                      /* 字号与歌词行一致（23px / 行高 1.5）：批注是歌词的
+                         平行文本，同字号读起来才不割裂。min-w 用
+                         min(420px,100%)：够宽时仍摆在当前句右侧，
+                         列宽不足时退化成整行宽（flex-wrap 自动换行），
+                         不会像固定 420 那样被容器裁掉右半边。 */
+                      className="min-w-[min(420px,100%)] flex-1 animate-dropin border-l-2 border-accent pl-4 text-[23px] font-normal leading-[1.5] tracking-normal text-ink2"
                     >
-                      <span className="mb-0.5 block text-[12px] font-semibold tracking-[.08em] text-accent">
+                      <span className="mb-1 block text-[23px] font-semibold leading-[1.3] tracking-[.04em] text-accent">
                         AI 批注
                       </span>
                       {gloss}

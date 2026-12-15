@@ -140,11 +140,11 @@ export default function Sidebar({
         onChange={(e) => onQuery(e.target.value)}
         placeholder="搜歌名 / 歌手 / 专辑 / 歌词…"
         aria-label="搜索曲库"
-        className="mx-1 rounded-full border border-edge2 bg-panel2 px-3.5 py-2 text-[22.5px] text-ink placeholder:text-ink3 focus:border-accent focus:outline-none"
+        className="mx-1 rounded-full border border-edge2 bg-panel2 px-3.5 py-2 text-[23px] text-ink placeholder:text-ink3 focus:border-accent focus:outline-none"
       />
       <Scrollable className="min-h-0" contentClassName="flex flex-col gap-0.5">
         {sorted.length === 0 && query && (
-          <p className="px-2.5 py-2 text-[21.6px] text-ink3">
+          <p className="px-2.5 py-2 text-[23px] text-ink3">
             没有匹配「{query}」的歌曲
           </p>
         )}
@@ -161,7 +161,7 @@ export default function Sidebar({
               className="flex min-w-0 flex-1 items-baseline gap-2 px-2.5 py-[7px] text-left"
             >
               <span
-                className={`truncate text-[22.5px] font-medium ${
+                className={`truncate text-[23px] font-medium ${
                   s.id === songId ? "text-accent" : "text-ink2"
                 }`}
               >
@@ -185,7 +185,7 @@ export default function Sidebar({
                       if (rest.length) setSong(rest[0].id);
                     });
                 }}
-                className="invisible mr-2.5 flex-none text-[22.5px] text-ink3 hover:text-ink group-hover:visible"
+                className="invisible mr-2.5 flex-none text-[23px] text-ink3 hover:text-ink group-hover:visible"
               >
                 ✕
               </button>

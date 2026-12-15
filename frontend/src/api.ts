@@ -111,6 +111,8 @@ export interface WordEntry {
   song?: string;
   line_index?: number;
   note?: string;
+  /** 收藏时一并存下的 ✨AI 语境解释（没生成过就是空串） */
+  ai?: string;
 }
 
 export interface Favorite {
@@ -224,11 +226,28 @@ export interface Analysis {
   weak: WeakWord[];
 }
 
-export const useDrillQueue = (group: string) =>
+/** 单曲范围的队列：按词条自带的 song 出处再筛一遍，并把「已练/熟练」收窄到这首歌。
+ *  后端新版已支持 ?song=，但旧进程（没重启）会忽略该参数、把整本词本排进来，
+ *  导致单曲练习串歌。前端这层兜底让功能不依赖重启，也让统计数对得上。 */
+function scopeQueueToSong(q: DrillQueue, song: string): DrillQueue {
+  const entries = q.entries.filter((e) => (e.song ?? "") === song);
+  const practiced = entries.filter(
+    (e) => (e.review?.correct ?? 0) + (e.review?.wrong ?? 0) > 0,
+  ).length;
+  const mastered = entries.filter((e) => (e.review?.b_clean ?? 0) >= 3).length;
+  return { entries, stats: { total: entries.length, practiced, mastered } };
+}
+
+export const useDrillQueue = (group: string, song = "") =>
   useQuery({
-    queryKey: ["drill-queue", group],
-    queryFn: () =>
-      get<DrillQueue>(`/api/drill/queue?group=${encodeURIComponent(group)}`),
+    queryKey: ["drill-queue", group, song],
+    queryFn: async () => {
+      const q = await get<DrillQueue>(
+        `/api/drill/queue?group=${encodeURIComponent(group)}` +
+          (song ? `&song=${encodeURIComponent(song)}` : ""),
+      );
+      return song ? scopeQueueToSong(q, song) : q;
+    },
     staleTime: Infinity, // 一轮内队列固定；打完一轮手动刷新
   });
 
@@ -462,12 +481,14 @@ export function useActions(songId: string | null, songTitle: string) {
       send(`/api/songs/${songId}/notes/${ts_ms}`, "DELETE").then(() =>
         refetch(["notes", songId]),
       ),
-    collectWord: (word: string, line: string, line_index: number) =>
+    collectWord: (word: string, line: string, line_index: number, ai = "") =>
       send(`/api/wordbook`, "POST", {
         word,
         line,
         song: songTitle,
         line_index,
+        // 卡片上已经显示过的 AI 解释一并入本，单词本里就能直接回看
+        ...(ai ? { ai } : {}),
       }).then(() => refetch(["wordbook", songTitle])),
     removeWord: (word: string) =>
       send(`/api/wordbook/${encodeURIComponent(word)}`, "DELETE").then(() =>
